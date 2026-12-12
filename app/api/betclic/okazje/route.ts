@@ -1,5 +1,5 @@
 import { buildAnalysis } from '@/lib/analysis';
-import { betclicIdsFor, mapOffers, parseBetclicText, type OkazjaRow } from '@/lib/betclic';
+import { betclicIdsFor, betclicProbs, mapOffers, parseBetclicText, realProb, type Offer, type OkazjaRow } from '@/lib/betclic';
 import { betclicUpcoming } from '@/lib/db';
 import { buildModel, offerId, priceOffer } from '@/lib/model';
 import { pool } from '@/lib/espn';
@@ -37,18 +37,25 @@ export async function POST(req: Request) {
       if (referee.yellow || referee.fouls) a = { ...a, ...buildModel(a.home, a.away, { referee }) };
       const { offers } = mapOffers(parseBetclicText(s.text), a.home.team.name, a.away.team.name);
       const byId = new Map(offers.map((o) => [offerId(o.spec), o]));
+      const qs = betclicProbs(offers);
       const labelOf = new Map(a.markets.map((m) => [m.id, m.label]));
-      for (const o of offers) {
+      // jeden wiersz: szansa modelu, szansa z kursu Betclic i realna (mieszanka) – przewaga liczona z realnej
+      const toRow = (o: Offer, modelLabel: string): OkazjaRow | null => {
         const pr = priceOffer(a.home, a.away, a.model, o.spec);
-        if (!pr) continue;
-        const ev = pr.p * o.odds - 1;
+        if (!pr) return null;
         const id = offerId(o.spec);
-        value.push({
-          modelLabel: labelOf.get(id) ?? `${o.market}: ${o.label}`,
-          fixtureId: s.fixtureId, match: s.match, kickoff: s.kickoff, league: a.fixture.league.name,
+        const q = qs.get(id) ?? 1 / o.odds;
+        const p = realProb(pr.p, q);
+        const ev = p * o.odds - 1;
+        return {
+          modelLabel, fixtureId: s.fixtureId, match: s.match, kickoff: s.kickoff, league: a.fixture.league.name,
           marketId: id, market: o.market, label: o.label, odds: o.odds,
-          p: pr.p, fair: 1 / pr.p, ev, kelly: ev / (o.odds - 1), hit: pr.hit,
-        });
+          p, pModel: pr.p, q, fair: 1 / p, ev, kelly: ev / (o.odds - 1), hit: pr.hit,
+        };
+      };
+      for (const o of offers) {
+        const r = toRow(o, labelOf.get(offerId(o.spec)) ?? `${o.market}: ${o.label}`);
+        if (r) value.push(r);
       }
       const missing: string[] = [];
       for (const pid of a.picks) {
@@ -60,25 +67,8 @@ export async function POST(req: Request) {
           continue;
         }
         // szansa liczona dla zakładu dokładnie w wersji Betclic (np. kartki: żółte + czerwone)
-        const pr = priceOffer(a.home, a.away, a.model, o.spec);
-        if (!pr) continue;
-        const ev = pr.p * o.odds - 1;
-        rows.push({
-          modelLabel: m.label,
-          fixtureId: s.fixtureId,
-          match: s.match,
-          kickoff: s.kickoff,
-          league: a.fixture.league.name,
-          marketId: offerId(o.spec),
-          market: o.market,
-          label: o.label,
-          odds: o.odds,
-          p: pr.p,
-          fair: 1 / pr.p,
-          ev,
-          kelly: ev / (o.odds - 1),
-          hit: pr.hit,
-        });
+        const r = toRow(o, m.label);
+        if (r) rows.push(r);
       }
       matches.push({ fixtureId: s.fixtureId, match: s.match, kickoff: s.kickoff, fetchedAt: s.fetchedAt, url: s.url, picks: a.picks.length, missing });
     } catch (e) {

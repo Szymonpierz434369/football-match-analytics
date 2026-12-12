@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import type { LegStats } from '@/lib/backtest';
+import { GAP_WARN, impliedFromOdds } from '@/lib/betclic';
 import { couponLinks } from '@/lib/correlation';
 import type { CouponItem } from './CouponProvider';
 import { useT } from './LangProvider';
@@ -101,8 +102,28 @@ export default function CouponTips({ items, tax }: { items: CouponItem[]; tax: b
     });
   if (tax && N === 1) tips.push({ level: 'warn', text: t('Pojedynczy zakład z podatkiem: 12% obciąża jedno zdarzenie, więc potrzebny jest wysoki kurs. Z podatkiem najlepiej wypadały kupony z 3 zdarzeń.') });
   if (!tax && N >= 3) tips.push({ level: 'info', text: t('Bez podatku dłuższy kupon nie obniża progu opłacalności, a każde zdarzenie dokłada marżę bukmachera i ryzyko. Rozważ 1–2 zdarzenia. Przy grze bez podatku w Betclic, po przekroczeniu 1000 zł stawek, trzymaj się kuponów z min. 2 zdarzeniami po kursie ≥ 1,20.') });
-  if (tax && N >= 5) tips.push({ level: 'warn', text: t('{n} zdarzeń: kupon wejdzie mniej więcej raz na {k} razy. Wymagany kurs na zdarzenie prawie już nie spada, a ryzyko długiej serii przegranych rośnie. Rozważ 3–4 zdarzenia.', { n: N, k: Math.max(2, Math.round(1 / P)) }) });
-  if (!tax && N >= 5) tips.push({ level: 'warn', text: t('{n} zdarzeń: kupon wejdzie mniej więcej raz na {k} razy.', { n: N, k: Math.max(2, Math.round(1 / P)) }) });
+  // Od 4 zdarzeń: w teście na kursach z wtyczki (2–12.12) nawet pojedyncze zakłady ledwo wychodziły na zero,
+  // a na kuponie straty się mnożą – i rośnie szansa długiej serii przegranych.
+  if (N >= 4)
+    tips.push({
+      level: 'warn',
+      text: t('{n} zdarzeń: kupon wejdzie mniej więcej raz na {k} razy, a strata na każdym zdarzeniu się mnoży. Najlepiej 2–3 zdarzenia.', { n: N, k: Math.max(2, Math.round(1 / P)) }),
+    });
+  // Model dużo wyżej niż kurs: w teście w takich sporach rację prawie zawsze miał bukmacher
+  const gaps = items
+    .map((x) => {
+      const q = x.q ?? (x.odds && x.odds > 1 ? impliedFromOdds(x.odds) : null);
+      const pm = x.pModel ?? x.p;
+      return q === null ? null : { x, gap: pm - q };
+    })
+    .filter((g): g is { x: CouponItem; gap: number } => !!g && g.gap > GAP_WARN);
+  if (gaps.length)
+    tips.push({
+      level: 'warn',
+      text: t('Model daje dużo więcej niż kurs: {list}. W teście na 54 meczach w takich sporach rację prawie zawsze miał bukmacher – to częściej błąd modelu niż okazja.', {
+        list: gaps.map((g) => `${t(g.x.label)} (+${Math.round(g.gap * 100)} pp)`).join(', '),
+      }),
+    });
   const safe = items.filter((x) => x.p > 0.85);
   if (safe.length)
     tips.push({ level: 'info', text: t('„Pewniaki” ({list}) prawie nie podnoszą kursu, a każde zdarzenie dokłada marżę bukmachera i ryzyko niespodzianki.', { list: safe.map((x) => t(x.label)).join(', ') }) });

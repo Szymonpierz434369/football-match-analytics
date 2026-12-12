@@ -10,7 +10,12 @@ export interface CouponItem {
   kickoff: string;
   marketId: string;
   label: string;
+  /** szansa używana w kuponie (dla zakładów z Betclic: realna – model + kurs) */
   p: number;
+  /** szansa według samego modelu (gdy różni się od p) */
+  pModel?: number;
+  /** szansa z kursu Betclic bez marży */
+  q?: number;
   hit: number | null;
   odds: number | null;
 }

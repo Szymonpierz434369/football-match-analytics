@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { MatchAnalysis } from '@/lib/analysis';
-import { mapOffers, parseBetclicText, type RawOffer } from '@/lib/betclic';
+import { betclicProbs, mapOffers, parseBetclicText, realProb, type RawOffer } from '@/lib/betclic';
 import { offerId, priceOffer } from '@/lib/model';
 import { useCoupon } from './CouponProvider';
 import { useT } from './LangProvider';
+import ProbCell from './ProbCell';
 
 type Sort = 'balance' | 'p' | 'ev';
 
@@ -77,12 +78,17 @@ export default function BetclicCard({ a }: { a: MatchAnalysis }) {
 
   const { rows, skipped, total } = useMemo(() => {
     const { offers, skipped } = mapOffers(raw, a.home.team.name, a.away.team.name);
+    const qs = betclicProbs(offers);
     const rows = offers
       .map((o) => {
         const pr = priceOffer(a.home, a.away, a.model, o.spec);
         if (!pr) return null;
-        const ev = pr.p * o.odds - 1;
-        return { o, id: offerId(o.spec), ...pr, fair: 1 / pr.p, ev, kelly: ev / (o.odds - 1) };
+        const id = offerId(o.spec);
+        const q = qs.get(id) ?? 1 / o.odds;
+        // realna szansa: model + kurs Betclic (patrz MODEL_WEIGHT w lib/betclic.ts)
+        const p = realProb(pr.p, q);
+        const ev = p * o.odds - 1;
+        return { o, id, p, pModel: pr.p, q, hit: pr.hit, n: pr.n, fair: 1 / p, ev, kelly: ev / (o.odds - 1) };
       })
       .filter((r): r is NonNullable<typeof r> => r !== null);
     return { rows, skipped, total: offers.length };
@@ -179,8 +185,7 @@ export default function BetclicCard({ a }: { a: MatchAnalysis }) {
                   <tr>
                     <th className="l">{t('Zakład na Betclic')}</th>
                     <th>{t('Kurs')}</th>
-                    <th>{t('Kurs fair')}</th>
-                    <th>{t('Szansa')}</th>
+                    <th>{t('Szansa realna')}</th>
                     <th>{t('Przewaga')}</th>
                     <th>{t('Historia')}</th>
                     <th />
@@ -196,8 +201,7 @@ export default function BetclicCard({ a }: { a: MatchAnalysis }) {
                           <div className="tiny muted">{r.o.market}</div>
                         </td>
                         <td style={{ fontWeight: 700 }}>{odd(r.o.odds)}</td>
-                        <td className="muted">{odd(r.fair)}</td>
-                        <td>{pct(r.p)}</td>
+                        <ProbCell p={r.p} pModel={r.pModel} q={r.q} />
                         <td className={r.ev > 0 ? 'val-pos' : 'val-neg'}>{r.ev > 0 ? '+' : ''}{Math.round(r.ev * 100)}%</td>
                         <td className="muted">{r.hit === null ? '–' : pct(r.hit)}</td>
                         <td>
@@ -214,6 +218,8 @@ export default function BetclicCard({ a }: { a: MatchAnalysis }) {
                                     marketId: r.id,
                                     label: `${r.o.market}: ${r.o.label}`,
                                     p: r.p,
+                                    pModel: r.pModel,
+                                    q: r.q,
                                     hit: r.hit,
                                     odds: r.o.odds,
                                   })
@@ -230,7 +236,7 @@ export default function BetclicCard({ a }: { a: MatchAnalysis }) {
             </div>
           )}
           <p className="tiny muted" style={{ margin: 0 }}>
-            {t('Kurs fair = 1 ÷ szansa modelu. Przewaga = szansa × kurs − 1: ile średnio zostaje z każdej postawionej złotówki, jeśli szansa modelu jest trafna. Historia = jak często zdarzenie weszło w ostatnich meczach obu drużyn. Kartki liczone jak u bukmacherów: żółte i czerwone razem. Pominięte rynki, których model nie liczy (strzelcy, handicapy, przedziały itp.): {s}. Rozpoznanych zakładów: {n}.', { s: skipped, n: total })}
+            {t('Szansa realna = 25% modelu + 75% szansy z kursu Betclic (bez marży) – w teście na 54 meczach rację w sporach prawie zawsze miał Betclic. Przewaga = szansa realna × kurs − 1. Historia = jak często zdarzenie weszło w ostatnich meczach obu drużyn. Kartki liczone jak u bukmacherów: żółte i czerwone razem. Pominięte rynki, których model nie liczy (strzelcy, handicapy, przedziały itp.): {s}. Rozpoznanych zakładów: {n}.', { s: skipped, n: total })}
           </p>
           {shown.some((r) => r.ev > 0.3) && (
             <p className="tiny muted" style={{ margin: 0 }}>

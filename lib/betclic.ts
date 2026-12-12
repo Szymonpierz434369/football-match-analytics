@@ -1,4 +1,4 @@
-import type { OfferSpec, OfferStat } from './model';
+import { offerId, type OfferSpec, type OfferStat } from './model';
 
 // Odczyt kursów z tekstu strony meczu Betclic skopiowanego w przeglądarce (Ctrl+A, Ctrl+C).
 // Aplikacja nic nie pobiera z Betclic sama – działa wyłącznie na tekście wklejonym przez użytkownika.
@@ -228,7 +228,13 @@ export interface OkazjaRow {
   market: string;
   label: string;
   odds: number;
+  /** realna szansa: mieszanka modelu i kursu Betclic (patrz realProb) */
   p: number;
+  /** szansa według samego modelu */
+  pModel: number;
+  /** szansa wynikająca z kursu Betclic (bez marży) */
+  q: number;
+  /** kurs fair liczony z realnej szansy */
   fair: number;
   ev: number;
   kelly: number;
@@ -244,3 +250,49 @@ export function betclicIdsFor(pickId: string): string[] {
   if (y) return [`${y[1] ?? ''}k-o${y[2]}`];
   return [pickId];
 }
+
+/**
+ * Waga modelu w „realnej szansie”. Test na 54 meczach z kursami z wtyczki (2–12.12.2026, 5236 zakładów):
+ * gdy model i Betclic się nie zgadzali, wynik prawie zawsze był bliżej Betclic. Błąd przewidywań (log loss):
+ * sam model 0,635, pół na pół 0,615, 25% modelu 0,610, sam Betclic 0,608. Zostawiamy 25% modelu, żeby
+ * przy rynkach bez pary (np. podwójna szansa bez 1X2) i przy przyszłych danych model nadal miał głos.
+ */
+export const MODEL_WEIGHT = 0.25;
+export const realProb = (pModel: number, q: number) => MODEL_WEIGHT * pModel + (1 - MODEL_WEIGHT) * q;
+/** Różnica model − Betclic, od której ostrzegamy (punkty procentowe / 100). */
+export const GAP_WARN = 0.1;
+/** Gdy nie znamy drugiej strony zakładu, zakładamy taką marżę Betclic. */
+const DEFAULT_MARGIN = 1.07;
+
+/**
+ * Szansa z kursu Betclic bez marży: dla par (powyżej/poniżej tej samej linii, tak/nie) i trójki 1X2
+ * dzielimy przez sumę odwrotności kursów, w pozostałych przypadkach przez typową marżę.
+ */
+export function betclicProbs(offers: Offer[]): Map<string, number> {
+  const odds = new Map(offers.map((o) => [offerId(o.spec), o.odds]));
+  const out = new Map<string, number>();
+  const inv = (id: string) => (odds.has(id) ? 1 / (odds.get(id) as number) : null);
+  const triple = ['1', 'X', '2'].map(inv);
+  const tripleSum = triple.every((x) => x !== null) ? (triple as number[]).reduce((a, b) => a + b, 0) : null;
+  for (const o of offers) {
+    const id = offerId(o.spec);
+    const q0 = 1 / o.odds;
+    let q = q0 / DEFAULT_MARGIN;
+    const s = o.spec;
+    if (s.kind === 'ou') {
+      const other = inv(offerId({ ...s, op: s.op === 'o' ? 'u' : 'o' }));
+      if (other !== null) q = q0 / (q0 + other);
+    } else if (s.kind === 'btts' || s.kind === 'red') {
+      const other = inv(offerId({ ...s, yes: !s.yes }));
+      if (other !== null) q = q0 / (q0 + other);
+    } else if (s.kind === 'res' && tripleSum) {
+      const [h, d, a] = (triple as number[]).map((x) => x / tripleSum);
+      q = ({ '1': h, X: d, '2': a, '1X': h + d, X2: d + a, '12': h + a } as Record<string, number>)[s.pick];
+    }
+    out.set(id, Math.min(0.995, Math.max(0.005, q)));
+  }
+  return out;
+}
+
+/** Przybliżona szansa z samego kursu (gdy nie znamy pary), np. dla zdarzeń na kuponie z wpisanym kursem. */
+export const impliedFromOdds = (odds: number) => Math.min(0.995, 1 / (odds * DEFAULT_MARGIN));

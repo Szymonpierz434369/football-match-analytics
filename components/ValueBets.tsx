@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import type { OkazjaRow } from '@/lib/betclic';
 import { useCoupon } from './CouponProvider';
 import { useT } from './LangProvider';
+import ProbCell from './ProbCell';
 
 type Sort = 'balance' | 'p' | 'ev';
 const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -12,7 +13,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
 export default function ValueBets({ rows }: { rows: OkazjaRow[] }) {
   const t = useT();
   const { add, remove, has } = useCoupon();
-  const [minP, setMinP] = useState('60');
+  const [minP, setMinP] = useState('55');
   const [onlyValue, setOnlyValue] = useState(true);
   const [perMatch, setPerMatch] = useState('3');
   const [sort, setSort] = useState<Sort>('balance');
@@ -34,12 +35,16 @@ export default function ValueBets({ rows }: { rows: OkazjaRow[] }) {
   }, [rows, minP, onlyValue, perMatch, sort]);
 
   return (
-    <section className="card stack">
-      <div className="card-head" style={{ marginBottom: 0 }}>
-        <h2 style={{ margin: 0 }}>{t('Okazje: kurs Betclic powyżej fair')}</h2>
+    <details className="card stack">
+      <summary style={{ cursor: 'pointer' }}>
+        <h2 style={{ margin: 0, display: 'inline' }}>{t('Okazje: kurs Betclic powyżej realnej szansy')}</h2>{' '}
+        <span className="tiny muted">{t('(niepotwierdzone – kliknij, żeby rozwinąć)')}</span>
+      </summary>
+      <div className="warn small">
+        {t('Test na 54 meczach (2–12.12): zakłady wybierane z tej listy dawały −4 gr na każdej złotówce. Największe „przewagi” to zwykle miejsca, gdzie myli się model, a nie bukmacher. Traktuj tę listę jako ciekawostkę, nie jako źródło typów.')}
       </div>
       <p className="small muted" style={{ margin: 0 }}>
-        {t('Wszystkie zakłady z wysłanych meczów, nie tylko typy z najwyższą zgodnością: tu liczy się to, że Betclic płaci więcej, niż zakład jest wart według modelu.')}
+        {t('Wszystkie zakłady z wysłanych meczów, z przewagą liczoną z realnej szansy (25% model + 75% kurs Betclic).')}
       </p>
       <div className="row small" style={{ flexWrap: 'wrap', gap: 10 }}>
         <label htmlFor="vb-minp">{t('Min. szansa modelu')}</label>
@@ -70,8 +75,7 @@ export default function ValueBets({ rows }: { rows: OkazjaRow[] }) {
                 <th className="l">{t('Mecz')}</th>
                 <th className="l">{t('Zakład na Betclic')}</th>
                 <th>{t('Kurs')}</th>
-                <th>{t('Kurs fair')}</th>
-                <th>{t('Szansa')}</th>
+                <th>{t('Szansa realna')}</th>
                 <th>{t('Przewaga')}</th>
                 <th>{t('Historia')}</th>
                 <th />
@@ -91,8 +95,7 @@ export default function ValueBets({ rows }: { rows: OkazjaRow[] }) {
                       <div className="tiny muted">{r.market}</div>
                     </td>
                     <td style={{ fontWeight: 700 }}>{r.odds.toFixed(2)}</td>
-                    <td className="muted">{r.fair.toFixed(2)}</td>
-                    <td>{pct(r.p)}</td>
+                    <ProbCell p={r.p} pModel={r.pModel} q={r.q} />
                     <td className={r.ev > 0 ? 'val-pos' : 'val-neg'}>{r.ev > 0 ? '+' : ''}{Math.round(r.ev * 100)}%</td>
                     <td className="muted">{r.hit === null ? '–' : pct(r.hit)}</td>
                     <td>
@@ -102,7 +105,7 @@ export default function ValueBets({ rows }: { rows: OkazjaRow[] }) {
                         onClick={() =>
                           on
                             ? remove(r.fixtureId, r.marketId)
-                            : add({ fixtureId: r.fixtureId, match: r.match, kickoff: r.kickoff, marketId: r.marketId, label: `${r.market}: ${r.label}`, p: r.p, hit: r.hit, odds: r.odds })
+                            : add({ fixtureId: r.fixtureId, match: r.match, kickoff: r.kickoff, marketId: r.marketId, label: `${r.market}: ${r.label}`, p: r.p, pModel: r.pModel, q: r.q, hit: r.hit, odds: r.odds })
                         }
                       >
                         {on ? t('✓ Na kuponie') : t('+ Kupon')}
@@ -120,6 +123,6 @@ export default function ValueBets({ rows }: { rows: OkazjaRow[] }) {
           {t('Przewaga powyżej 30% przed meczem zdarza się rzadko. Zwykle znaczy, że model czegoś nie wie (skład, kontuzje, motywacja, nietypowy sędzia) – sprawdź to, zanim uznasz kurs za okazję.')}
         </p>
       )}
-    </section>
+    </details>
   );
 }

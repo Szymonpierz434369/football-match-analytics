@@ -152,6 +152,17 @@ db.exec(`create table if not exists betclic_odds (
   url text not null, body text not null, fetched_at integer not null
 )`);
 
+// Historia wszystkich wysłań kursów (betclic_odds trzyma tylko najnowsze) – do późniejszych testów modelu na prawdziwych kursach
+db.exec(`create table if not exists betclic_history (
+  id integer primary key autoincrement, fixture_id integer not null, kickoff text not null,
+  url text not null, body text not null, fetched_at integer not null
+)`);
+db.exec('create index if not exists betclic_history_fixture on betclic_history(fixture_id)');
+// kursy wysłane przed powstaniem historii też do niej trafiają (raz)
+db.exec(`insert into betclic_history (fixture_id, kickoff, url, body, fetched_at)
+  select fixture_id, kickoff, url, body, fetched_at from betclic_odds
+  where fixture_id not in (select fixture_id from betclic_history)`);
+
 export interface BetclicRow {
   fixtureId: number;
   kickoff: string;
@@ -165,6 +176,7 @@ export function betclicSave(r: Omit<BetclicRow, 'fetchedAt'>) {
   db.prepare(
     'insert into betclic_odds (fixture_id, kickoff, match, url, body, fetched_at) values (?, ?, ?, ?, ?, ?) on conflict(fixture_id) do update set kickoff = excluded.kickoff, match = excluded.match, url = excluded.url, body = excluded.body, fetched_at = excluded.fetched_at',
   ).run(r.fixtureId, r.kickoff, r.match, r.url, r.text, Date.now());
+  db.prepare('insert into betclic_history (fixture_id, kickoff, url, body, fetched_at) values (?, ?, ?, ?, ?)').run(r.fixtureId, r.kickoff, r.url, r.text, Date.now());
 }
 
 const toBetclic = (x: { fixture_id: number; kickoff: string; match: string; url: string; body: string; fetched_at: number }): BetclicRow => ({
