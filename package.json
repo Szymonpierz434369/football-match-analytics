@@ -2,7 +2,7 @@
   "name": "kuponlab",
   "version": "0.1.0",
   "private": true,
-  "description": "Analiza meczów piłkarskich i pomoc w budowaniu kuponu (do użytku własnego)",
+  "description": "Football match statistics and probability model (Poisson / negative binomial) with backtesting",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
